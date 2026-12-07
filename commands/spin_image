@@ -1,0 +1,69 @@
+#!/bin/bash
+
+# Check if running on macOS (sips is macOS-only)
+if [[ "$OSTYPE" != "darwin"* ]]; then
+    echo "Error: This script requires macOS (uses 'sips' command)"
+    echo "For Linux, consider using ImageMagick: convert -rotate"
+    exit 1
+fi
+
+# Check if sips command exists
+if ! command -v sips &> /dev/null; then
+    echo "Error: 'sips' command not found"
+    exit 1
+fi
+
+# Set comma as delimiter
+IFS=','
+
+imageBase=$1
+imageExtension=$2
+spinIncrement=$3
+imageWidth=$4
+
+
+# If no selected pulse id, prompt
+if [ -z "$imageBase" ]
+then
+	echo Image Base?
+	read imageBase
+fi
+
+
+# If no selected pulse title, prompt
+if [ -z "$imageExtension" ]
+then
+	echo Extension?
+	read imageExtension
+fi
+
+# If no selected pulse title, prompt
+if [ -z "$spinIncrement" ]
+then
+	spinIncrement=10
+fi
+
+
+# If no selected pulse title, prompt
+if [ -z "$imageWidth" ]
+then
+	imageWidth=200
+fi
+
+if [ -f "$imageBase.$imageExtension" ]; then
+
+rotation=0
+
+while [ $rotation -lt 360 ]
+do
+
+	cp "$imageBase.$imageExtension" "$imageBase-$rotation.$imageExtension"
+	sips -r "$rotation" "$imageBase-$rotation.$imageExtension"
+	sips -c "$imageWidth" "$imageWidth" "$imageBase-$rotation.$imageExtension"
+
+	rotation=$(( $rotation + $spinIncrement ))
+done
+
+else
+    echo "$imageBase.$imageExtension does not exist."
+fi

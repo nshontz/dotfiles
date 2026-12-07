@@ -1,0 +1,53 @@
+XTerm*faceName: xft:DejaVu Sans Mono:size=10
+urxvt*faceName: xft:DejaVu Sans Mono:size=10
+
+URxvt*color0         : #000d18
+URxvt*color1         : #e89393
+URxvt*color2         : #9ece9e
+URxvt*color3         : #f0dfaf
+URxvt*color4         : #8cd0d3
+URxvt*color5         : #c0bed1
+URxvt*color6         : #dfaf8f
+URxvt*color7         : #efefef
+URxvt*color8         : #000d18
+URxvt*color9         : #e89393
+URxvt*color10        : #e893930
+URxvt*color11        : #e893931
+URxvt*color12        : #e893932
+URxvt*color13        : #e893933
+URxvt*color14        : #e893934
+URxvt*color15        : #e893935
+URxvt*colorBD        : #ffcfaf
+URxvt*colorIT        : #80d4aa
+URxvt*colorUL        : #ccdc90
+URxvt*foreground     : #dcdccc
+URxvt*background     : #3f3f3f
+URxvt*cursorColor    : #8faf9f
+
+XTerm*foreground     : #dcdccc
+XTerm*background     : #3f3f3f
+
+!black
+xterm*color0:         #353535
+xterm*color8:         #666666
+!red
+xterm*color1:         #E89393
+xterm*color9:         #EE6363
+!green
+xterm*color2:         #9ECE9E
+xterm*color10:        #9ACD32
+!brown/yellow
+xterm*color3:         #DAA520
+xterm*color11:        #FFC125
+!blue
+xterm*color4:         #6F99B4
+xterm*color12:        #7C96B0
+!magenta
+xterm*color5:         #8B7B8B
+xterm*color13:        #D8BFD8
+!cyan
+xterm*color6:         #A7A15E
+xterm*color14:        #F0E68C
+!white
+xterm*color7:         #DDDDDD
+xterm*color15:        #FFFFFF

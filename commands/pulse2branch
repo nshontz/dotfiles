@@ -1,0 +1,35 @@
+#!/bin/bash
+
+# Set comma as delimiter
+IFS=','
+
+pulseId=$1
+pulseTitle=$2
+
+
+# If no selected pulse id, prompt
+if [ -z "$pulseId" ]
+then
+	echo Pulse Id?
+	read pulseId
+fi
+
+
+# If no selected pulse title, prompt
+if [ -z "$pulseTitle" ]
+then
+	echo Pulse title?
+	read pulseTitle
+fi
+
+
+# Set Branch Name
+branchName="${pulseId}-"$(perl -pe 's/[\W]+/-/g' <<< "$pulseTitle")
+branchName=$(sed 's/.\{1\}$//' <<< "$branchName")
+
+
+if [[ "$pulseId" =~ ^[0-9]{9,10}$ || "$pulseId" =~ ^[A-Z]{2,}-[0-9]+ ]]; then
+    git checkout -b "$branchName"
+else
+    echo "Invalid Pulse Id: ${pulseId}"
+fi

@@ -1,0 +1,117 @@
+#!/bin/bash
+# Check dotfiles health: untracked brew packages, missing local configs, symlink status
+
+DOTFILES="$HOME/dotfiles"
+PASS=0
+WARN=0
+
+ok()   { printf "  \033[00;32m✓\033[0m  %s\n" "$1"; PASS=$((PASS+1)); }
+warn() { printf "  \033[0;33m!\033[0m  %s\n" "$1"; WARN=$((WARN+1)); }
+info() { printf "  \033[00;34m·\033[0m  %s\n" "$1"; }
+
+echo ""
+echo "dotfiles health check"
+echo "─────────────────────────────────────────"
+
+# --- Symlinks ---
+echo ""
+info "Symlinks"
+broken=0
+for link in $(find "$HOME" -maxdepth 1 -name ".*" -type l 2>/dev/null); do
+    if ! [ -e "$link" ]; then
+        warn "broken symlink: $link"
+        broken=$((broken+1))
+    fi
+done
+[ $broken -eq 0 ] && ok "No broken symlinks in \$HOME"
+
+# --- Local config files ---
+echo ""
+info "Machine-local config"
+if [ -f "$HOME/.zshrc.local" ]; then
+    ok "~/.zshrc.local exists"
+else
+    warn "~/.zshrc.local not found — copy from $DOTFILES/shell/zshrc.local.example"
+fi
+if [ -f "$HOME/.gitconfig.local" ]; then
+    ok "~/.gitconfig.local exists"
+else
+    warn "~/.gitconfig.local not found — copy from $DOTFILES/git/gitconfig.local.example"
+fi
+if [ -f "$HOME/.ssh/config" ]; then
+    ok "~/.ssh/config exists"
+else
+    warn "~/.ssh/config not found — copy from $DOTFILES/ssh/config.example"
+fi
+
+# --- Brew: packages in Brewfile missing from this machine ---
+echo ""
+info "Brewfile status"
+if command -v brew &>/dev/null; then
+    missing=$(brew bundle check --file="$DOTFILES/Brewfile" --no-upgrade 2>/dev/null)
+    if echo "$missing" | grep -q "needs to be"; then
+        brew bundle check --file="$DOTFILES/Brewfile" --no-upgrade --verbose 2>/dev/null \
+            | grep "needs to be" \
+            | sed 's/^/     /'
+        warn "Some Brewfile entries are not installed — run: brew bundle install --file=$DOTFILES/Brewfile"
+    else
+        ok "All Brewfile packages installed"
+    fi
+
+    # Packages installed but not in Brewfile (uses brew's own cleanup dry-run)
+    echo ""
+    info "Installed but not in Brewfile (may need adding)"
+    untracked=$(brew bundle cleanup --file="$DOTFILES/Brewfile" 2>/dev/null \
+        | grep "^Would uninstall" | sed 's/^Would uninstall: //')
+    if [ -n "$untracked" ]; then
+        echo "$untracked" | sed 's/^/     /'
+        warn "Run: brew bundle dump --force --file=$DOTFILES/Brewfile  to capture these"
+    else
+        ok "All installed packages are tracked in Brewfile"
+    fi
+else
+    info "brew not found — skipping package checks"
+fi
+
+# --- History submodule ---
+echo ""
+info "History submodule"
+if [ -d "$DOTFILES/history/.git" ]; then
+    ok "history submodule is initialized"
+    git -C "$DOTFILES/history" fetch --quiet 2>/dev/null
+    hist_ahead=$(git -C "$DOTFILES/history" rev-list @{u}..HEAD --count 2>/dev/null)
+    hist_behind=$(git -C "$DOTFILES/history" rev-list HEAD..@{u} --count 2>/dev/null)
+    [ "$hist_ahead" -gt 0 ]  2>/dev/null && warn "$hist_ahead commit(s) ahead — run: git -C $DOTFILES/history push"
+    [ "$hist_behind" -gt 0 ] 2>/dev/null && warn "$hist_behind commit(s) behind — run: git -C $DOTFILES/history pull"
+    [ "$hist_ahead" -eq 0 ] && [ "$hist_behind" -eq 0 ] 2>/dev/null && ok "History repo is in sync with origin"
+else
+    warn "history submodule not initialized — run: git -C $DOTFILES submodule update --init history"
+fi
+
+# --- Dotfiles repo status ---
+echo ""
+info "Dotfiles repo"
+git -C "$DOTFILES" fetch --quiet 2>/dev/null
+ahead=$(git -C "$DOTFILES" rev-list @{u}..HEAD --count 2>/dev/null)
+behind=$(git -C "$DOTFILES" rev-list HEAD..@{u} --count 2>/dev/null)
+[ "$ahead" -gt 0 ]  2>/dev/null && warn "$ahead commit(s) ahead of origin — run: git -C $DOTFILES push"
+[ "$behind" -gt 0 ] 2>/dev/null && warn "$behind commit(s) behind origin — run: git -C $DOTFILES pull"
+[ "$ahead" -eq 0 ] && [ "$behind" -eq 0 ] 2>/dev/null && ok "Repo is in sync with origin"
+
+dirty=$(git -C "$DOTFILES" status --porcelain 2>/dev/null)
+if [ -n "$dirty" ]; then
+    warn "Uncommitted changes in dotfiles repo"
+    git -C "$DOTFILES" status --short | sed 's/^/     /'
+else
+    ok "No uncommitted changes"
+fi
+
+# --- Summary ---
+echo ""
+echo "─────────────────────────────────────────"
+if [ $WARN -eq 0 ]; then
+    printf "  \033[00;32mAll checks passed\033[0m\n"
+else
+    printf "  %d passed · \033[0;33m%d warning(s)\033[0m\n" "$PASS" "$WARN"
+fi
+echo ""

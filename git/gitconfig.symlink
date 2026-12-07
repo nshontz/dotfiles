@@ -1,0 +1,54 @@
+[credential]
+	helper = osxkeychain
+[alias]
+	ls = log --pretty=format:"%C(yellow)%h\\ %ad%Cred%d\\ %Creset%s%Cblue\\ [%cn]" --decorate --date=relative --graph
+	la = log --pretty=format:"%C(yellow)%h\\ %ad%Cred%d\\ %Creset%s%Cblue\\ [%cn]" --decorate --date=relative --graph --all
+	ll = log --pretty=format:"%C(yellow)%h\\ %ad%Cred%d\\ %Creset%s%Cblue\\ [%cn]" --decorate --date=relative --graph --stat
+	lnc = log --pretty=format:"%h\\ %s\\ [%cn]"
+	fl = log -u
+	dr  = "!f() { git diff "$1"^.."$1"; }; f"
+	grep = grep -Ii
+	gr = grep -Ii
+	st = status -s
+    stauts = status
+    cane = commit --amend --no-edit
+    score = "!php ~/dotfiles/git/git-score.php"
+    accept-ours = "!f() { files=\"$@\"; [ -z $files ] && files='.'; git checkout --ours -- $files; git add -u $files; }; f"
+    accept-theirs = "!f() { files=\"$@\"; [ -z $files ] && files='.'; git checkout --theirs -- $files; git add -u $files; }; f"
+	change-commits = "!f() { VAR=$1; OLD=$2; NEW=$3; shift 3; git filter-branch --env-filter \"if [[ \\\"$`echo $VAR`\\\" = '$OLD' ]]; then export $VAR='$NEW'; fi\" $@; }; f"
+[color]
+	ui = true
+	status = true
+[core]
+	filemode = false
+	editor = vim
+	pager = "less -isXM"
+	excludesfile = ~/.gitignore_global
+[diff]
+	tool = vimdiff
+	colorMoved = zebra
+[push]
+	default = simple
+	autoSetupRemote = true
+[difftool "sourcetree"]
+	cmd = opendiff \"$LOCAL\" \"$REMOTE\"
+	path = 
+[mergetool "sourcetree"]
+	cmd = /Applications/SourceTree.app/Contents/Resources/opendiff-w.sh \"$LOCAL\" \"$REMOTE\" -ancestor \"$BASE\" -merge \"$MERGED\"
+	trustExitCode = true
+[pull]
+	ff = no
+	rebase = false
+
+[merge]
+    ff = no
+    commit = no
+
+[include]
+    path = ~/.gitconfig.local
+[credential "https://github.com"]
+	helper = 
+	helper = !/opt/homebrew/bin/gh auth git-credential
+[credential "https://gist.github.com"]
+	helper = 
+	helper = !/opt/homebrew/bin/gh auth git-credential

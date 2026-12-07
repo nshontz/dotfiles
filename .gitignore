@@ -1,0 +1,5 @@
+.DS_Store
+jetbrains/
+shell/zshrc.local
+sunsetted
+.claude/settings.local.json

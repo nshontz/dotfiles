@@ -1,0 +1,225 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Overview
+
+This is a personal dotfiles repository using a symlink-based installation system. Files with the `.symlink` extension are automatically linked to `$HOME` as dotfiles (e.g., `zshrc.symlink` → `~/.zshrc`).
+
+The system is cross-platform compatible and works on both macOS and Ubuntu/Linux.
+
+## Installation and Setup
+
+### Initial Installation
+```bash
+bash install.sh
+```
+
+The install script:
+- Initializes the `oh-my-zsh` submodule and attempts to initialize the private `history` submodule (requires SSH access)
+- Finds all `*.symlink` files and creates symlinks in `$HOME`
+- Handles conflicts interactively (skip, overwrite, or backup)
+- Removes broken symlinks
+- Configures global gitignore
+- Symlinks files from `claude/` into `~/.claude/`
+- Links each skill in `agents.symlink/skills/` into `~/.claude/skills/`
+- Runs `brew bundle install` from the Brewfile (macOS only, runs last so a failure doesn't abort the install)
+
+### After Making Changes
+Re-run `install.sh` to update symlinks if you add new `.symlink` files.
+
+## Repository Architecture
+
+### Core Concept: `.symlink` Files
+Files ending in `.symlink` are automatically symlinked to the home directory with a dot prefix:
+- `gitconfig.symlink` → `~/.gitconfig`
+- `zshrc.symlink` → `~/.zshrc`
+- `oh-my-zsh.symlink/` → `~/.oh-my-zsh/`
+
+### `claude/` Directory
+Files placed in `claude/` are symlinked one level into `~/.claude/` (not to `~/.*`). This is for Claude Code configuration files that live inside the `~/.claude/` directory rather than directly in `$HOME`. Currently tracks:
+- `claude/CLAUDE.md` → `~/.claude/CLAUDE.md` (global Claude instructions)
+
+Add future files here (e.g., `settings.json`) using the same pattern; `install.sh` handles the directory automatically.
+
+### `agents.symlink/` Directory (Shared Agent Skills)
+Symlinked to `~/.agents`, the shared skills directory used by the `npx skills` CLI (vercel-labs/skills) and read directly by Codex, Cursor, Gemini CLI, and other agents.
+- `agents.symlink/skills/<name>/` - Installed skills (committed so every machine matches)
+- `agents.symlink/.skill-lock.json` - Source repo and commit for each skill
+
+Because `~/.agents` points into this repo, `npx skills add <repo>` and `npx skills update` write directly here; commit the result. Claude Code reads `~/.claude/skills` instead, so `install.sh` creates `~/.claude/skills/<name> -> ../../.agents/skills/<name>` for each skill. Re-run `install.sh` on other machines after pulling new skills.
+
+### Directory Structure
+
+```
+dotfiles/
+├── install.sh              # Installation script
+├── macos.sh                # macOS system preferences script
+├── Brewfile                # Homebrew package manifest (brew bundle install)
+├── shell/                  # zshrc, aliases, bashrc, inputrc, zshrc.local.example
+├── git/                    # gitconfig, gitignore_global, git-score.php, gitconfig.local.example
+├── ssh/                    # config.example (SSH config template)
+├── terminal/               # tmux.conf, Xresources, xsession
+├── jetbrains/              # XML settings exports, codestyles, _mac laf
+├── claude/                 # Files symlinked into ~/.claude/
+├── agents.symlink/         # Shared agent skills (~/.agents)
+├── commands/               # Custom executables added to PATH
+├── documentation/          # Setup guides and decision records
+├── history/                # Shell history files per hostname (private submodule: nshontz/dotfiles-history)
+├── sunsetted/              # Retired scripts kept for reference
+└── oh-my-zsh.symlink/      # Git submodule for oh-my-zsh framework
+```
+
+### Key Configuration Files
+
+**Shell (`shell/`):**
+- `zshrc.symlink` - Primary zsh config (uses "gallifrey" theme, vi mode, plugins: git, compleat, laravel5)
+- `bashrc.symlink` - Bash shell configuration
+- `aliases.symlink` - Common shell aliases (sourced by zshrc): `ll`, `q`, `ducks`, `gitMirrorBranch`
+- `inputrc.symlink` - Readline configuration (vi mode)
+
+**Terminal (`terminal/`):**
+- `tmux.conf.symlink` - Tmux config (vi mode, Ctrl+s prefix, custom pane splits)
+- `Xresources.symlink` - X11 terminal colors and fonts
+- `xsession.symlink` - X11 session initialization
+
+**Git (`git/`):**
+- `gitconfig.symlink` - Git aliases and settings
+- `gitignore_global.symlink` - Global gitignore patterns
+- `git-score.php` - Commit contribution analyzer (called by `git score` alias)
+
+**IDE Settings (`jetbrains/`):**
+- XML settings exports (colors, terminal, find, vcs, debugger, etc.) — reference only, synced via JetBrains Settings Sync
+- `_mac/laf.xml` - macOS-specific look-and-feel settings
+- `codestyles/Default.xml` - Code formatting standards
+
+### Custom Commands
+
+Located in `commands/` (added to PATH in zshrc):
+
+**`pulse2branch`**
+Creates git branches from Jira/Pulse issue IDs:
+```bash
+pulse2branch 1234567890 "Feature title"
+# Creates branch: 1234567890-Feature-title
+```
+Validates: 9-10 digit IDs or ticket format (e.g., `JIRA-123`)
+
+**`spin_image`** (macOS only)
+Creates rotating animation frames from an image:
+```bash
+spin_image imageBase extension spinIncrement width
+```
+Uses macOS `sips` tool to rotate and crop images. The script will error with a helpful message if run on Linux.
+
+**`whatismmyip`**
+Prints all local interface IPs and the public IP:
+```bash
+whatismmyip
+```
+
+**`dotfiles-check`**
+Health check for the local machine state:
+```bash
+dotfiles-check
+```
+Checks: broken symlinks, presence of `~/.zshrc.local` / `~/.gitconfig.local` / `~/.ssh/config`, Brewfile drift (installed but untracked packages), and repo sync status with origin.
+
+### Shell History Syncing
+
+The zshrc automatically syncs shell history to the private `history` submodule:
+- History stored in `history/$(hostname)_history` (inside the private submodule)
+- On shell exit (`zshexit` hook), the sync function `cd`s into `~/dotfiles/history` and commits/pushes directly to the submodule repo
+- Skips the commit if nothing changed (no empty commits)
+- Enables history sharing across multiple machines
+- History capped at 100,000 lines; duplicates suppressed (`HIST_IGNORE_ALL_DUPS`)
+
+## Important Git Configuration
+
+### Custom Aliases (from gitconfig.symlink)
+
+**Visual logs:**
+- `git ls` - Pretty graph log with relative dates
+- `git la` - Same as ls, but --all branches
+- `git ll` - Log with diffstat
+
+**Shortcuts:**
+- `git st` - Status short format
+- `git cane` - Commit amend no-edit
+- `git score` - Runs `~/dotfiles/git/git-score.php` (analyzes commit contributions)
+- `git dr <sha>` - Show diff for a single commit (`sha^..sha`)
+
+**Merge conflict resolution:**
+- `git accept-ours [files]` - Accept current branch's changes
+- `git accept-theirs [files]` - Accept incoming branch's changes
+
+**History rewriting:**
+- `git change-commits VAR OLD NEW [rev-range]` - Rewrite commit metadata (e.g., author email) via `filter-branch`. Use with caution on shared history.
+
+### Git Behavior
+- Push: `simple` with `autoSetupRemote` (creates remote branch automatically)
+- Pull: `ff = no`, `rebase = false` (always create merge commit)
+- Merge: `ff = no`, `commit = no` (no fast-forward, manual commit)
+- Diff: `vimdiff` tool, `zebra` color for moved lines
+
+## Development Environment
+
+### Configured Tools
+- **Shell:** zsh with oh-my-zsh framework
+- **Theme:** gallifrey
+- **Editor:** vim
+- **Terminal:** tmux with custom bindings
+- **Version managers:** NVM, RVM, Volta (for Node.js), pyenv (Python)
+- **PHP:** Herd (manages PHP 8.0-8.4)
+- **Android:** SDK configured with ANDROID_HOME
+
+### PATH Additions (from zshrc.symlink:41)
+Custom scripts in `~/dotfiles/commands` are automatically on PATH.
+
+## Working with IDE Settings
+
+The `.xml` files in the root are JetBrains IDE settings. These files:
+- Are managed by IntelliJ/PHPStorm/etc.
+- Should be versioned to sync IDE settings across machines
+- Include: color schemes, terminal config, debugger settings, database connections
+
+When modifying IDE settings through the GUI, the changes will appear in these XML files.
+
+## Git Submodules
+
+Two submodules (configured in `.gitmodules`):
+1. `oh-my-zsh.symlink` - Shell framework (public)
+2. `history` - Per-host shell history files (private: `nshontz/dotfiles-history`)
+
+Update submodules:
+```bash
+git submodule update --init oh-my-zsh.symlink
+git submodule update --init history  # requires SSH access to private repo
+```
+
+## Platform-Specific Notes
+
+**Cross-platform compatibility:**
+- `tmux.conf.symlink` automatically detects OS for clipboard operations (pbcopy/xclip)
+- `aliases.symlink` detects whether to use `ack` or `ack-grep`
+- `spin_image` command only works on macOS (requires `sips`)
+
+**macOS-specific paths in zshrc:**
+- Herd PHP manager configuration (PHP 8.0-8.4)
+- Homebrew paths
+- These won't cause errors on Linux; they're simply ignored if paths don't exist
+
+**Linux-specific:**
+- `Xresources.symlink` and `xsession.symlink` are X11-specific (not used on macOS)
+- Requires `xclip` for tmux clipboard integration
+
+## Notes on File Modifications
+
+**When adding new dotfiles:**
+1. Create file with `.symlink` extension in repository root
+2. Run `install.sh` to create the symlink
+3. The symlink will be `~/.<filename>` (without .symlink extension)
+
+**When making cross-platform changes:**
+- Use platform detection: `if [[ "$OSTYPE" == "darwin"* ]]` for macOS
+- Or command detection: `if command -v pbcopy &> /dev/null`

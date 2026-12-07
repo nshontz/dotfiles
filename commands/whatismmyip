@@ -1,0 +1,7 @@
+#!/bin/bash
+if command -v ip &> /dev/null; then
+    ip addr show | grep 'inet ' | awk '{print $NF":\t" $2}' | cut -f1 -d'/'
+else
+    ifconfig | awk '/^[a-z]/{iface=$1} /inet /{print iface"\t"$2}'
+fi
+dig TXT +short o-o.myaddr.l.google.com @ns1.google.com | awk -F'"' '{ print "Public:         " $2}'

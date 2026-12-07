@@ -1,0 +1,21 @@
+# ~/.zshrc.local — machine-specific shell config
+#
+# Copy this file to ~/.zshrc.local (it is gitignored).
+# Sourced at the end of ~/.zshrc, so it can override anything set there.
+# Use this for credentials, machine-specific paths, and work config
+# that should not live in the shared dotfiles repo.
+
+# Example: work-specific environment variables
+# export WORK_API_KEY="..."
+# export WORK_DB_HOST="dev.internal"
+
+# Example: proxy settings (office network)
+# export http_proxy="http://proxy.corp:8080"
+# export https_proxy="http://proxy.corp:8080"
+# export no_proxy="localhost,127.0.0.1,.corp"
+
+# Example: machine-specific PATH additions
+# export PATH="$PATH:/opt/special-tool/bin"
+
+# Example: aliases that only apply to this machine
+# alias deploy="ssh deploy@prod.internal"

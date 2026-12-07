@@ -1,0 +1,46 @@
+# ~/.ssh/config — copy this to ~/.ssh/config and fill in IdentityFile paths
+#
+# After copying:
+#   1. Generate keys: ssh-keygen -t ed25519 -C "your@email.com" -f ~/.ssh/id_<name>
+#   2. Add public keys to the relevant GitHub/service accounts
+#   3. Test: ssh -T git@github.com-personal
+#
+# IdentitiesOnly makes each alias offer only its own key. Without it, ssh-agent
+# may offer another loaded key first and GitHub signs you in as that account.
+#
+# AddKeysToAgent + UseKeychain (macOS only) store a key's passphrase in the
+# Keychain after one use, so tools that can't prompt (composer, IDEs) work.
+# Store it once with: ssh-add --apple-use-keychain ~/.ssh/id_rsa_ych
+# On Linux, remove UseKeychain.
+
+# Personal GitHub
+Host github.com-personal
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/id_rsa
+    IdentitiesOnly yes
+
+# Work GitHub (YCH)
+Host github.com-ych
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/id_rsa_ych
+    IdentitiesOnly yes
+    AddKeysToAgent yes
+    UseKeychain yes
+
+# Work GitHub npm registry
+Host npm.pkg.github.com-ych
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/id_rsa_ych
+    IdentitiesOnly yes
+    AddKeysToAgent yes
+    UseKeychain yes
+
+# AWS EC2 — add per-instance blocks as needed
+# Host my-server
+#     HostName 1.2.3.4
+#     User ec2-user
+#     IdentityFile ~/.ssh/my-key.pem
+#     ServerAliveInterval 60

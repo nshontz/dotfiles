@@ -1,0 +1,36 @@
+# ~/.gitconfig.local — copy this to ~/.gitconfig.local (it is gitignored)
+#
+# Included automatically by ~/.gitconfig via [include] path = ~/.gitconfig.local
+# Use this for per-machine identity, credential helpers, and proxy settings.
+#
+# REQUIRED if you are using a fork: ~/.gitconfig sets a name and email.
+# Override both here or your commits will use the original author's identity.
+
+[user]
+    name = Your Name
+    email = you@example.com
+
+# Linux machines: replace osxkeychain with a Linux credential store
+# [credential]
+#     helper = /usr/share/doc/git/contrib/credential/gnome-keyring/git-credential-gnome-keyring
+# Or store credentials in plaintext (less secure, but simple):
+# [credential]
+#     helper = store
+
+# Corporate proxy
+# [http]
+#     proxy = http://proxy.corp:8080
+# [https]
+#     proxy = http://proxy.corp:8080
+
+# Multiple GitHub accounts: send every repo in an organization through an
+# SSH host alias from ~/.ssh/config, so the right key is used automatically.
+# Repos, composer.json and package.json can then use the normal
+# git@github.com:<org>/<repo>.git URL, which also works for teammates and CI.
+# This also applies to clones composer makes in its cache directory.
+# [url "git@github.com-work:your-org/"]
+#     insteadOf = git@github.com:your-org/
+
+# Override default branch name for this machine
+# [init]
+#     defaultBranch = main
