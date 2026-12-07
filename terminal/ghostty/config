@@ -1,0 +1,45 @@
+# Ghostty config, symlinked to ~/.config/ghostty/config by install.sh.
+# Only set what differs from the defaults. Reload: Cmd+Shift+, (macOS).
+# All options: `ghostty +show-config --default --docs` or https://ghostty.org/docs/config
+# Check this file: `ghostty +validate-config`
+#
+# Ghostty has no end-of-line comments: a "#" after a value becomes part of the
+# value, so notes go on their own line. Common settings, uncomment to use:
+
+# --- Appearance ---
+# Follows macOS light/dark mode. Browse with `ghostty +list-themes`.
+# theme = light:Catppuccin Latte,dark:Catppuccin Mocha
+# Default is the system monospace font. List installed fonts with `ghostty +list-fonts`.
+# font-family = JetBrains Mono
+# font-size = 14
+# background-opacity = 0.95
+# background-blur = true
+# window-padding-x = 8
+# window-padding-y = 8
+# window-padding-balance = true
+# unfocused-split-opacity = 0.85
+
+# --- Behavior ---
+# Reopen windows, tabs and splits after quitting.
+# window-save-state = always
+# No prompt when closing a tab with a running process.
+# confirm-close-surface = false
+# Selecting text copies it.
+# copy-on-select = clipboard
+# mouse-hide-while-typing = true
+# In bytes, not lines.
+# scrollback-limit = 100000000
+# Keep zsh vi-mode cursor shapes instead of Ghostty's.
+# shell-integration-features = no-cursor
+
+# --- macOS ---
+# Option acts as Alt/Meta (word jumps, Alt shortcuts).
+# macos-option-as-alt = true
+# Tabs in the title bar.
+# macos-titlebar-style = tabs
+
+# --- Keybindings ---
+# Drop-down terminal from anywhere (needs Accessibility permission).
+# keybind = global:cmd+grave_accent=toggle_quick_terminal
+# Newline without submitting, for example in Claude Code.
+# keybind = shift+enter=text:\n

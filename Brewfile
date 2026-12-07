@@ -73,6 +73,7 @@ brew "shivammathur/extensions/pcov@8.3"
 brew "hudochenkov/sshpass/sshpass"
 
 # Casks
+cask "ghostty"
 cask "zulu@17"
 
 # npm globals

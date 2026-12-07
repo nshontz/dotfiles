@@ -23,6 +23,7 @@ The install script:
 - Configures global gitignore
 - Symlinks files from `claude/` into `~/.claude/`
 - Links each skill in `agents.symlink/skills/` into `~/.claude/skills/`
+- Links `terminal/ghostty/config` to `~/.config/ghostty/config` and moves the unused macOS Ghostty template aside
 - Adds an `Include` for the generated history hosts to `~/.ssh/config` and schedules `history-hosts` weekly
 - Runs `brew bundle install` from the Brewfile (macOS only, runs last so a failure doesn't abort the install)
 
@@ -60,7 +61,7 @@ dotfiles/
 ├── shell/                  # zshrc, aliases, bashrc, inputrc, zshrc.local.example
 ├── git/                    # gitconfig, gitignore_global, git-score.php, gitconfig.local.example
 ├── ssh/                    # config.example (SSH config template)
-├── terminal/               # tmux.conf, Xresources, xsession
+├── terminal/               # tmux.conf, Xresources, xsession, ghostty/config
 ├── jetbrains/              # XML settings exports, codestyles, _mac laf
 ├── claude/                 # Files symlinked into ~/.claude/
 ├── agents.symlink/         # Shared agent skills (~/.agents)
@@ -83,6 +84,7 @@ dotfiles/
 - `tmux.conf.symlink` - Tmux config (vi mode, Ctrl+s prefix, custom pane splits)
 - `Xresources.symlink` - X11 terminal colors and fonts
 - `xsession.symlink` - X11 session initialization
+- `ghostty/config` - Ghostty config, linked to `~/.config/ghostty/config` by `install.sh` (common settings listed as comments; Ghostty has no end-of-line comments)
 
 **Git (`git/`):**
 - `gitconfig.symlink` - Git aliases and settings

@@ -158,6 +158,28 @@ install_dotfiles() {
     done
   fi
 
+  # Ghostty: one config in the repo, read from ~/.config on macOS and Linux
+  ghostty_dest="$HOME/.config/ghostty/config"
+  mkdir -p "$HOME/.config/ghostty"
+  if [ -h "$ghostty_dest" ] && [ "$(readlink "$ghostty_dest")" == "$DIR/terminal/ghostty/config" ]; then
+    success "already linked $ghostty_dest"
+  elif [ -e "$ghostty_dest" ] || [ -h "$ghostty_dest" ]; then
+    mv "$ghostty_dest" "$ghostty_dest.backup" && success "moved $ghostty_dest to $ghostty_dest.backup"
+    link_files "$DIR/terminal/ghostty/config" "$ghostty_dest"
+  else
+    link_files "$DIR/terminal/ghostty/config" "$ghostty_dest"
+  fi
+  # On macOS Ghostty also loads this file after ~/.config, so its settings would
+  # override the repo. Move it aside if it's only the generated comment template.
+  ghostty_macos="$HOME/Library/Application Support/com.mitchellh.ghostty/config.ghostty"
+  if [ -f "$ghostty_macos" ]; then
+    if grep -qvE '^\s*(#|$)' "$ghostty_macos"; then
+      printf "\r\033[2K  [ \033[0;33m!!\033[0m ] %s has settings that override the repo config; merge them into terminal/ghostty/config and delete it\n" "$ghostty_macos"
+    else
+      mv "$ghostty_macos" "$ghostty_macos.backup" && success "moved unused Ghostty template to $ghostty_macos.backup"
+    fi
+  fi
+
   # Use the SSH hosts generated from shell history (commands/history-hosts).
   # Appended last, after "Match all", so hand-written entries above take precedence.
   hosts_include="Include ~/dotfiles/history/hosts/ssh_config"
