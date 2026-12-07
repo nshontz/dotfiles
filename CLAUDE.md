@@ -73,7 +73,7 @@ dotfiles/
 ### Key Configuration Files
 
 **Shell (`shell/`):**
-- `zshrc.symlink` - Primary zsh config (uses "gallifrey" theme, vi mode, plugins: git, compleat, laravel5)
+- `zshrc.symlink` - Primary zsh config (uses "gallifrey" theme, vi mode, plugins: git, compleat, laravel)
 - `bashrc.symlink` - Bash shell configuration
 - `aliases.symlink` - Common shell aliases (sourced by zshrc): `ll`, `q`, `ducks`, `gitMirrorBranch`
 - `inputrc.symlink` - Readline configuration (vi mode)
@@ -188,13 +188,18 @@ When modifying IDE settings through the GUI, the changes will appear in these XM
 ## Git Submodules
 
 Two submodules (configured in `.gitmodules`):
-1. `oh-my-zsh.symlink` - Shell framework (public)
+1. `oh-my-zsh.symlink` - Shell framework (public, `ohmyzsh/ohmyzsh`)
 2. `history` - Per-host shell history files (private: `nshontz/dotfiles-history`)
 
 Update submodules:
 ```bash
 git submodule update --init oh-my-zsh.symlink
 git submodule update --init history  # requires SSH access to private repo
+```
+
+Upgrade oh-my-zsh to its latest commit (its own auto-updater is disabled in zshrc), then commit the new pointer:
+```bash
+git submodule update --remote oh-my-zsh.symlink
 ```
 
 ## Platform-Specific Notes

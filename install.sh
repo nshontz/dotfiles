@@ -19,8 +19,13 @@ fail () {
 }
 
 link_files () {
-  ln -s "$1" "$2"
-  success "linked $1 to $2"
+  # -n: if $2 is a symlink to a directory, replace it instead of creating a
+  # link inside that directory (which used to leave a stray nested symlink).
+  if ln -sn "$1" "$2"; then
+    success "linked $1 to $2"
+  else
+    printf "\r\033[2K  [\033[0;31mFAIL\033[0m] could not link $1 to $2\n" >&2
+  fi
 }
 
 install_dotfiles() {
@@ -52,9 +57,18 @@ install_dotfiles() {
   backup_all=false
   skip_all=false
 
-  for source in $(find "$DIR" -not -iwholename '*.git*' -name '*.symlink')
+  # -prune stops find from descending into *.symlink directories (oh-my-zsh,
+  # agents), so nothing inside them is linked into $HOME. history/ is skipped.
+  # The list arrives on fd 3 so the overwrite/backup prompt still reads stdin.
+  while IFS= read -r source <&3
   do
     dest="$HOME/.$(basename "${source%.*}")"
+
+    # Already linked to this source: nothing to do
+    if [ -h "$dest" ] && [ "$(readlink "$dest")" == "$source" ]; then
+      success "already linked $dest"
+      continue
+    fi
 
     # Remove broken symlinks
     if [ -h "$dest" ] && ! [ -e "$dest" ]; then
@@ -62,7 +76,7 @@ install_dotfiles() {
       success "removed broken symlink $dest"
     fi
 
-    if [ -f "$dest" ] || [ -d "$dest" ]
+    if [ -h "$dest" ] || [ -f "$dest" ] || [ -d "$dest" ]
     then
       overwrite="false"
       backup="false"
@@ -80,13 +94,14 @@ install_dotfiles() {
           B ) backup_all=true;;
           s ) skip=true;;
           S ) skip_all=true;;
-          * ) ;;
+          * ) skip=true;;
         esac
       fi
 
       if [ "$overwrite" == "true" ] || [ "$overwrite_all" == "true" ]
       then
-        rm -rf "$dest"
+        # A symlink is removed as a link; never follow it into its target
+        if [ -h "$dest" ]; then rm -f "$dest"; else rm -rf "$dest"; fi
         success "removed $dest"
       fi
 
@@ -107,7 +122,7 @@ install_dotfiles() {
       link_files "$source" "$dest"
     fi
 
-  done
+  done 3< <(find "$DIR" \( -name .git -o -path "$DIR/history" \) -prune -o -name '*.symlink' -print -prune)
 
   # Link files from claude/ into ~/.claude/
   # ~/.claude is managed by Claude Code at runtime, so we symlink individual

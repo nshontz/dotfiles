@@ -14,11 +14,10 @@ ZSH_THEME="gallifrey"
 # Set to this to use case-sensitive completion
 # CASE_SENSITIVE="true"
 
-# Comment this out to disable bi-weekly auto-update checks
-# DISABLE_AUTO_UPDATE="true"
-
-# Uncomment to change how many often would you like to wait before auto-updates occur? (in days)
-# export UPDATE_ZSH_DAYS=13
+# oh-my-zsh is a pinned git submodule; its self-updater would move it off the
+# pinned commit. Update it from the repo instead:
+#   git -C ~/dotfiles submodule update --remote oh-my-zsh.symlink
+zstyle ':omz:update' mode disabled
 
 # Uncomment following line if you want to disable colors in ls
 # DISABLE_LS_COLORS="true"
@@ -32,7 +31,7 @@ ZSH_THEME="gallifrey"
 # Which plugins would you like to load? (plugins can be found in ~/.oh-my-zsh/plugins/*)
 # Custom plugins may be added to ~/.oh-my-zsh/custom/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
-plugins=(git compleat laravel5)
+plugins=(git compleat laravel)
 
 source $ZSH/oh-my-zsh.sh
 bindkey -v
