@@ -27,6 +27,13 @@ The install script:
 - Adds an `Include` for the generated history hosts to `~/.ssh/config` and schedules `history-hosts` weekly
 - Runs `brew bundle install` from the Brewfile (macOS only, runs last so a failure doesn't abort the install)
 
+### Migrating a Machine from the Old Repo
+`new-repo-setup.sh` moves a machine from the pre-December-2026 repo (now `nshontz/dotfiles-archive`) to this one: it backs up history and local-only files, moves the old checkout to `~/dotfiles-archive`, clones fresh, merges the machine's history into the new `dotfiles-history` repo, and runs `install.sh`. Old checkouts can't pull this repo, so download it directly:
+```bash
+curl -fsSL https://raw.githubusercontent.com/nshontz/dotfiles/master/new-repo-setup.sh -o /tmp/new-repo-setup.sh && bash /tmp/new-repo-setup.sh
+```
+On an already-migrated machine it pulls and re-runs `install.sh`.
+
 ### After Making Changes
 Re-run `install.sh` to update symlinks if you add new `.symlink` files.
 
@@ -56,6 +63,7 @@ Because `~/.agents` points into this repo, `npx skills add <repo>` and `npx skil
 ```
 dotfiles/
 ├── install.sh              # Installation script
+├── new-repo-setup.sh       # One-time migration from the old repo layout
 ├── macos.sh                # macOS system preferences script
 ├── Brewfile                # Homebrew package manifest (brew bundle install)
 ├── shell/                  # zshrc, aliases, bashrc, inputrc, zshrc.local.example
