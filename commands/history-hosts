@@ -1,0 +1,598 @@
+#!/usr/bin/env python3
+"""Extract SSH and database hosts from shell history into the private history repo.
+
+Reads every <machine>_history file in ~/dotfiles/history (all machines' synced
+history), finds hosts used with ssh/scp/sftp/rsync/sshpass/ssh-copy-id and
+mysql/psql/sqlcmd-style clients, and merges them into hosts/hosts.json. Nothing
+is ever removed, so hosts survive history trimming. From that it writes:
+
+  hosts/ssh_config     Host blocks (most recent User/Port/IdentityFile), for
+                       an `Include` at the end of ~/.ssh/config
+  hosts/databases.md   database servers with engine, user, databases, and an
+                       example command with passwords removed
+
+Then it commits and pushes only the hosts/ files, retrying if another machine
+pushed first. Runs weekly from launchd (macOS) or cron (Linux); see install.sh.
+
+Usage: history-hosts [--repo PATH] [--no-push]
+Errors go to stderr and to a marker file that zshrc reports in new shells.
+"""
+
+import argparse
+import datetime
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+from typing import Dict, Iterator, List, Optional, Tuple
+
+COMMIT_SUBJECT = "Update extracted hosts"
+FAILURE_MARKER = Path.home() / ".cache" / "history-hosts.failed"
+PUSH_ATTEMPTS = 3
+
+IGNORED_HOSTS = {
+    "localhost", "127.0.0.1", "::1", "0.0.0.0",
+    "github.com", "gitlab.com", "bitbucket.org", "ssh.dev.azure.com",
+    # Email domains show up from typos like ssh user@someone@gmail.com
+    "gmail.com", "yahoo.com", "outlook.com", "hotmail.com", "icloud.com",
+}
+HOST_PATTERN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$")
+IPV4_PATTERN = re.compile(r"^(?:\d{1,3}\.){3}\d{1,3}$")
+USER_PATTERN = re.compile(r"^[A-Za-z0-9._\\-]+$")
+# Azure Database for MySQL single server logins look like user@servername
+DATABASE_USER_PATTERN = re.compile(r"^[A-Za-z0-9._\\-]+(?:@[A-Za-z0-9.\\-]+)?$")
+PORT_PATTERN = re.compile(r"^\d{1,5}$")
+
+SSH_FAMILY = {"ssh", "scp", "sftp", "rsync", "ssh-copy-id"}
+MYSQL_FAMILY = {"mysql", "mariadb", "mysqldump", "mariadb-dump", "mysqladmin", "mysqlimport", "mysqlsh"}
+POSTGRES_FAMILY = {"psql", "pg_dump", "pg_dumpall", "pg_restore", "createdb", "dropdb", "pg_isready"}
+SQLSERVER_FAMILY = {"sqlcmd", "bcp"}
+
+# Options that consume the next token, per command (flags not listed take no value)
+SSH_VALUE_OPTIONS = set("BbcDEeFIiJLlmOoPpQRSWw")
+SCP_VALUE_OPTIONS = set("cDFiJloPSX")
+SFTP_VALUE_OPTIONS = set("BbcDFiJloPRSX")
+SSH_COPY_ID_VALUE_OPTIONS = set("iopFt")
+
+SECRET_PATTERNS: List[Tuple[re.Pattern, str]] = [
+    (re.compile(r"(sshpass\s+-p)\s*\S+"), r"\1 ***"),
+    (re.compile(r"\b(PGPASSWORD|MYSQL_PWD|SQLCMDPASSWORD|SSHPASS)=\S+"), r"\1=***"),
+    (re.compile(r"(--password=)\S+"), r"\1***"),
+    (re.compile(r"(\b(?:password|passwd|pwd|token|secret)=)\S+", re.IGNORECASE), r"\1***"),
+    (re.compile(r"(://[^:/@\s]+:)[^@\s]+@"), r"\1***@"),
+]
+
+
+def scrub_command(command: str, program: str) -> str:
+    """Remove password values from a command before it is written anywhere."""
+    scrubbed = command
+    for pattern, replacement in SECRET_PATTERNS:
+        scrubbed = pattern.sub(replacement, scrubbed)
+    if program in MYSQL_FAMILY:
+        scrubbed = re.sub(r"(\s-p)(?=\S)\S+", r"\1***", scrubbed)
+    if program in SQLSERVER_FAMILY:
+        scrubbed = re.sub(r"(\s-P)\s*\S+", r"\1 ***", scrubbed)
+    return scrubbed
+
+
+def read_history_entries(history_file: Path) -> Iterator[Tuple[int, str]]:
+    """Yield (timestamp, command) from a zsh history file, joining continued lines."""
+    raw_text = history_file.read_bytes().decode("utf-8", errors="replace")
+    pending_timestamp = 0
+    pending_lines: List[str] = []
+    for line in raw_text.split("\n"):
+        extended_match = re.match(r"^: (\d+):\d+;(.*)$", line)
+        if extended_match and not pending_lines:
+            pending_timestamp = int(extended_match.group(1))
+            line = extended_match.group(2)
+        elif not pending_lines:
+            pending_timestamp = 0
+        if line.endswith("\\"):
+            pending_lines.append(line[:-1])
+            continue
+        pending_lines.append(line)
+        command = " ".join(pending_lines).strip()
+        pending_lines = []
+        if command:
+            yield pending_timestamp, command
+
+
+def split_into_simple_commands(command: str) -> List[List[str]]:
+    """Tokenize a command line and split it on ; && || | into simple commands."""
+    try:
+        lexer = shlex.shlex(command, posix=True, punctuation_chars=";&|")
+        lexer.whitespace_split = True
+        tokens = list(lexer)
+    except ValueError:
+        return []
+    simple_commands: List[List[str]] = []
+    current: List[str] = []
+    for token in tokens:
+        if token and set(token) <= set(";&|"):
+            if current:
+                simple_commands.append(current)
+            current = []
+        else:
+            current.append(token)
+    if current:
+        simple_commands.append(current)
+    return simple_commands
+
+
+def strip_command_prefix(tokens: List[str]) -> List[str]:
+    """Drop sudo, env assignments, and sshpass wrappers in front of the real program."""
+    remaining = list(tokens)
+    while remaining:
+        head = remaining[0]
+        if head in ("sudo", "command", "exec", "time", "nohup", "env"):
+            remaining = remaining[1:]
+            while remaining and remaining[0].startswith("-"):
+                remaining = remaining[1:]
+        elif re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", head):
+            remaining = remaining[1:]
+        elif head == "sshpass":
+            remaining = remaining[1:]
+            while remaining and remaining[0].startswith("-"):
+                option = remaining[0]
+                remaining = remaining[1:]
+                if option in ("-p", "-f", "-d", "-P") and remaining:
+                    remaining = remaining[1:]
+        else:
+            break
+    return remaining
+
+
+def is_usable_host(host: str) -> bool:
+    lowered = host.lower()
+    if lowered in IGNORED_HOSTS or lowered.startswith("127."):
+        return False
+    if IPV4_PATTERN.match(host):
+        return all(0 <= int(part) <= 255 for part in host.split("."))
+    return bool(HOST_PATTERN.match(host))
+
+
+def split_destination(destination: str) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """Parse [user@]host[:path] or scheme://[user@]host[:port] into (user, host, port)."""
+    url_match = re.match(r"^(?:ssh|sftp|scp)://(?:([^@/]+)@)?([^:/]+)(?::(\d+))?", destination)
+    if url_match:
+        return url_match.group(1), url_match.group(2), url_match.group(3)
+    user: Optional[str] = None
+    host_part = destination
+    if "@" in host_part:
+        user, host_part = host_part.rsplit("@", 1)
+    host = host_part.split(":", 1)[0]
+    return user, host, None
+
+
+def parse_ssh_options(arguments: List[str], value_options: set, port_flag: str) -> Tuple[Dict[str, str], List[str]]:
+    """Split ssh-style arguments into recognized option values and positional operands."""
+    values: Dict[str, str] = {}
+    operands: List[str] = []
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--":
+            operands.extend(arguments[index + 1:])
+            break
+        if argument.startswith("-") and len(argument) > 1 and not operands:
+            flags = argument[1:]
+            for position, flag in enumerate(flags):
+                if flag in value_options:
+                    attached = flags[position + 1:]
+                    if attached:
+                        option_value = attached
+                    else:
+                        index += 1
+                        option_value = arguments[index] if index < len(arguments) else ""
+                    if flag == port_flag:
+                        values["port"] = option_value
+                    elif flag == "l":
+                        values.setdefault("user", option_value)
+                    elif flag == "i":
+                        values["key"] = option_value
+                    elif flag == "J":
+                        values["jump"] = option_value
+                    elif flag == "o":
+                        option_match = re.match(r"^(\w+)\s*[= ]\s*(.+)$", option_value)
+                        if option_match:
+                            option_name = option_match.group(1).lower()
+                            mapped = {"port": "port", "user": "user", "identityfile": "key", "proxyjump": "jump"}.get(option_name)
+                            if mapped:
+                                values[mapped] = option_match.group(2)
+                    break
+            index += 1
+            continue
+        operands.append(argument)
+        index += 1
+    return values, operands
+
+
+def extract_ssh_family(program: str, arguments: List[str]) -> List[Dict[str, str]]:
+    """Return one record per remote host referenced by an ssh-family command."""
+    if program == "rsync":
+        return extract_rsync(arguments)
+    if program == "ssh":
+        values, operands = parse_ssh_options(arguments, SSH_VALUE_OPTIONS, "p")
+        destinations = operands[:1]
+    elif program == "scp":
+        values, operands = parse_ssh_options(arguments, SCP_VALUE_OPTIONS, "P")
+        destinations = [operand for operand in operands if re.match(r"^(?:scp://|[^/]*:)", operand)]
+    elif program == "sftp":
+        values, operands = parse_ssh_options(arguments, SFTP_VALUE_OPTIONS, "P")
+        destinations = operands[:1]
+    else:
+        values, operands = parse_ssh_options(arguments, SSH_COPY_ID_VALUE_OPTIONS, "p")
+        destinations = operands[:1]
+    records: List[Dict[str, str]] = []
+    for destination in destinations:
+        user, host, url_port = split_destination(destination)
+        record = dict(values)
+        if user:
+            record["user"] = user
+        if url_port:
+            record["port"] = url_port
+        if host:
+            record["host"] = host
+            records.append(record)
+    return records
+
+
+def extract_rsync(arguments: List[str]) -> List[Dict[str, str]]:
+    values: Dict[str, str] = {}
+    operands: List[str] = []
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        remote_shell: Optional[str] = None
+        if argument in ("-e", "--rsh") and index + 1 < len(arguments):
+            remote_shell = arguments[index + 1]
+            index += 1
+        elif argument.startswith("--rsh="):
+            remote_shell = argument.split("=", 1)[1]
+        elif argument.startswith("-") and not argument.startswith("--") and "e" in argument[1:]:
+            attached = argument[argument.index("e", 1) + 1:]
+            if attached:
+                remote_shell = attached
+            elif index + 1 < len(arguments):
+                remote_shell = arguments[index + 1]
+                index += 1
+        elif not argument.startswith("-"):
+            operands.append(argument)
+        if remote_shell:
+            try:
+                shell_tokens = shlex.split(remote_shell)
+            except ValueError:
+                shell_tokens = []
+            if shell_tokens and shell_tokens[0] == "ssh":
+                values, _ = parse_ssh_options(shell_tokens[1:], SSH_VALUE_OPTIONS, "p")
+        index += 1
+    records: List[Dict[str, str]] = []
+    for operand in operands:
+        if "::" in operand or not re.match(r"^[^/]*:", operand):
+            continue
+        user, host, _ = split_destination(operand)
+        if host:
+            record = dict(values)
+            if user:
+                record["user"] = user
+            record["host"] = host
+            records.append(record)
+    return records
+
+
+def take_option_value(arguments: List[str], index: int, short: str, long_name: str) -> Tuple[Optional[str], int]:
+    """Match -X value, -Xvalue, --long=value, or --long value at arguments[index]."""
+    argument = arguments[index]
+    if argument == short or argument == long_name:
+        if index + 1 < len(arguments):
+            return arguments[index + 1], index + 1
+        return None, index
+    if long_name and argument.startswith(long_name + "="):
+        return argument.split("=", 1)[1], index
+    if short and argument.startswith(short) and len(argument) > len(short) and not argument.startswith("--"):
+        return argument[len(short):], index
+    return None, index
+
+
+def extract_database(program: str, arguments: List[str]) -> Optional[Dict[str, str]]:
+    """Return host, port, user, and database for a mysql, postgres, or sqlcmd command."""
+    if program in MYSQL_FAMILY:
+        engine = "MySQL"
+        option_map = {"host": ("-h", "--host"), "port": ("-P", "--port"), "user": ("-u", "--user"), "database": ("-D", "--database")}
+    elif program in POSTGRES_FAMILY:
+        engine = "PostgreSQL"
+        option_map = {"host": ("-h", "--host"), "port": ("-p", "--port"), "user": ("-U", "--username"), "database": ("-d", "--dbname")}
+    else:
+        engine = "SQL Server"
+        option_map = {"host": ("-S", "--server"), "user": ("-U", ""), "database": ("-d", "")}
+    record: Dict[str, str] = {"engine": engine}
+    positionals: List[str] = []
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        matched = False
+        for field, (short, long_name) in option_map.items():
+            option_value, new_index = take_option_value(arguments, index, short, long_name)
+            if option_value is not None:
+                record[field] = option_value
+                index = new_index
+                matched = True
+                break
+        if not matched and not argument.startswith("-"):
+            positionals.append(argument)
+        index += 1
+    for positional in positionals:
+        uri_match = re.match(r"^(postgres(?:ql)?|mysql)://(?:([^:@/]+)(?::[^@/]*)?@)?([^:/?]+)(?::(\d+))?(?:/([^?]+))?", positional)
+        if uri_match:
+            record.setdefault("user", uri_match.group(2) or "")
+            record["host"] = uri_match.group(3)
+            if uri_match.group(4):
+                record["port"] = uri_match.group(4)
+            if uri_match.group(5):
+                record["database"] = uri_match.group(5)
+    if "database" not in record and positionals and program in ("mysql", "mariadb", "psql", "mysqldump", "pg_dump"):
+        if not re.match(r"^\w+://", positionals[0]) and "<" not in positionals[0]:
+            record["database"] = positionals[0]
+    host = record.get("host", "")
+    if engine == "SQL Server" and host:
+        host = re.sub(r"^tcp:", "", host)
+        if "," in host:
+            host, record["port"] = host.split(",", 1)
+        host = host.split("\\", 1)[0]
+        record["host"] = host
+    if not host:
+        return None
+    return {field: value for field, value in record.items() if value}
+
+
+def record_value(store: Dict[str, int], value: Optional[str], timestamp: int) -> None:
+    if value:
+        store[value] = max(store.get(value, 0), timestamp)
+
+
+def merge_ssh(hosts: Dict[str, dict], record: Dict[str, str], timestamp: int, machine: str, example: str) -> None:
+    host = record["host"]
+    if not is_usable_host(host):
+        return
+    entry = hosts.setdefault(host, {"users": {}, "ports": {}, "keys": {}, "jumps": {}, "machines": {}, "last_seen": 0, "example": ""})
+    user = record.get("user")
+    if user and USER_PATTERN.match(user):
+        record_value(entry["users"], user, timestamp)
+    port = record.get("port")
+    if port and PORT_PATTERN.match(port):
+        record_value(entry["ports"], port, timestamp)
+    key = record.get("key")
+    if key and "$" not in key:
+        record_value(entry["keys"], key, timestamp)
+    record_value(entry["jumps"], record.get("jump"), timestamp)
+    record_value(entry["machines"], machine, timestamp)
+    if timestamp >= entry["last_seen"]:
+        entry["last_seen"] = timestamp
+        entry["example"] = example
+
+
+def merge_database(databases: Dict[str, dict], record: Dict[str, str], timestamp: int, machine: str, example: str) -> None:
+    host = record["host"]
+    if not is_usable_host(host):
+        return
+    port = record.get("port", "")
+    entry_key = f"{record['engine']}|{host}|{port}"
+    entry = databases.setdefault(entry_key, {"engine": record["engine"], "host": host, "port": port, "users": {}, "databases": {}, "machines": {}, "last_seen": 0, "example": ""})
+    user = record.get("user")
+    if user and DATABASE_USER_PATTERN.match(user):
+        record_value(entry["users"], user, timestamp)
+    database = record.get("database")
+    if database and re.match(r"^[A-Za-z0-9_.\-]+$", database):
+        record_value(entry["databases"], database, timestamp)
+    record_value(entry["machines"], machine, timestamp)
+    if timestamp >= entry["last_seen"]:
+        entry["last_seen"] = timestamp
+        entry["example"] = example
+
+
+def extract_from_history(history_dir: Path, state: dict) -> None:
+    for history_file in sorted(history_dir.glob("*_history")):
+        machine = history_file.name[: -len("_history")]
+        if not machine:
+            continue
+        for timestamp, command in read_history_entries(history_file):
+            if not re.search(r"\b(ssh|scp|sftp|rsync|ssh-copy-id|mysql\w*|mariadb\w*|psql|pg_\w+|createdb|dropdb|sqlcmd|bcp)\b", command):
+                continue
+            for simple_command in split_into_simple_commands(command):
+                tokens = strip_command_prefix(simple_command)
+                if not tokens:
+                    continue
+                program = os.path.basename(tokens[0])
+                arguments = tokens[1:]
+                example = scrub_command(command, program)[:300]
+                if program in SSH_FAMILY:
+                    for record in extract_ssh_family(program, arguments):
+                        merge_ssh(state["ssh"], record, timestamp, machine, example)
+                elif program in MYSQL_FAMILY or program in POSTGRES_FAMILY or program in SQLSERVER_FAMILY:
+                    database_record = extract_database(program, arguments)
+                    if database_record:
+                        merge_database(state["databases"], database_record, timestamp, machine, example)
+
+
+def merge_states(base: dict, incoming: dict) -> dict:
+    """Union two hosts.json states, keeping the latest timestamp for every value."""
+    for section in ("ssh", "databases"):
+        for entry_key, incoming_entry in incoming.get(section, {}).items():
+            base_entry = base[section].get(entry_key)
+            if base_entry is None:
+                base[section][entry_key] = incoming_entry
+                continue
+            for field, field_value in incoming_entry.items():
+                if isinstance(field_value, dict):
+                    for value, timestamp in field_value.items():
+                        record_value(base_entry.setdefault(field, {}), value, timestamp)
+            if incoming_entry.get("last_seen", 0) > base_entry.get("last_seen", 0):
+                base_entry["last_seen"] = incoming_entry["last_seen"]
+                base_entry["example"] = incoming_entry.get("example", "")
+    return base
+
+
+def most_recent(store: Dict[str, int]) -> Optional[str]:
+    if not store:
+        return None
+    return max(store.items(), key=lambda item: (item[1], item[0]))[0]
+
+
+def format_date(timestamp: int) -> str:
+    if not timestamp:
+        return "unknown"
+    return datetime.datetime.fromtimestamp(timestamp, tz=datetime.timezone.utc).strftime("%Y-%m-%d")
+
+
+def others(store: Dict[str, int], chosen: Optional[str]) -> List[str]:
+    return sorted(value for value in store if value != chosen)
+
+
+def load_manual_aliases(ssh_config: Path) -> set:
+    """Host names already defined by hand in ~/.ssh/config, which generated entries must not shadow."""
+    aliases: set = set()
+    if not ssh_config.exists():
+        return aliases
+    for line in ssh_config.read_text(errors="replace").splitlines():
+        host_match = re.match(r"^\s*Host\s+(.+)$", line, re.IGNORECASE)
+        if host_match:
+            aliases.update(name.lower() for name in host_match.group(1).split())
+    return aliases
+
+
+def render_ssh_config(ssh_hosts: Dict[str, dict], manual_aliases: set) -> str:
+    lines = [
+        "# Generated by ~/dotfiles/commands/history-hosts from shell history. Do not edit;",
+        "# put manual entries in ~/.ssh/config above the Include, where they take precedence.",
+        "",
+    ]
+    for host in sorted(ssh_hosts, key=lambda name: name.lower()):
+        if host.lower() in manual_aliases:
+            continue
+        entry = ssh_hosts[host]
+        user = most_recent(entry["users"])
+        port = most_recent(entry["ports"])
+        key = most_recent(entry["keys"])
+        jump = most_recent(entry["jumps"])
+        machines = ", ".join(sorted(entry["machines"]))
+        lines.append(f"# last used {format_date(entry['last_seen'])} on {machines}")
+        lines.append(f"# {entry['example']}".replace("\n", " "))
+        for label, store, chosen in (("users", entry["users"], user), ("ports", entry["ports"], port), ("keys", entry["keys"], key)):
+            alternatives = others(store, chosen)
+            if alternatives:
+                lines.append(f"# other {label}: {', '.join(alternatives)}")
+        lines.append(f"Host {host}")
+        if user:
+            lines.append(f"    User {user}")
+        if port and port != "22":
+            lines.append(f"    Port {port}")
+        if key:
+            lines.append(f"    IdentityFile {key}")
+        if jump:
+            lines.append(f"    ProxyJump {jump}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def render_databases(databases: Dict[str, dict]) -> str:
+    lines = [
+        "# Database hosts",
+        "",
+        "Generated by `~/dotfiles/commands/history-hosts` from shell history. Passwords are removed from examples.",
+        "",
+    ]
+    for engine in sorted({entry["engine"] for entry in databases.values()}):
+        lines += [f"## {engine}", "", "| Host | Port | Users | Databases | Last used | Machines | Example |", "|---|---|---|---|---|---|---|"]
+        engine_entries = [entry for entry in databases.values() if entry["engine"] == engine]
+        for entry in sorted(engine_entries, key=lambda item: (item["host"].lower(), item["port"])):
+            example = entry["example"].replace("|", "\\|").replace("`", "'")
+            lines.append(
+                f"| {entry['host']} | {entry['port'] or 'default'} | {', '.join(sorted(entry['users'])) or '-'} "
+                f"| {', '.join(sorted(entry['databases'])) or '-'} | {format_date(entry['last_seen'])} "
+                f"| {', '.join(sorted(entry['machines']))} | `{example}` |"
+            )
+        lines.append("")
+    return "\n".join(lines)
+
+
+def run_git(repo: Path, *arguments: str, check: bool = True) -> subprocess.CompletedProcess:
+    result = subprocess.run(["git", "-C", str(repo), *arguments], capture_output=True, text=True)
+    if check and result.returncode != 0:
+        raise RuntimeError(f"git {' '.join(arguments)} failed: {result.stderr.strip() or result.stdout.strip()}")
+    return result
+
+
+def write_outputs(repo: Path) -> bool:
+    """Regenerate hosts/ from history merged with the committed state. Returns True if anything changed."""
+    hosts_dir = repo / "hosts"
+    hosts_dir.mkdir(exist_ok=True)
+    state_file = hosts_dir / "hosts.json"
+    state = {"ssh": {}, "databases": {}}
+    extract_from_history(repo, state)
+    if state_file.exists():
+        state = merge_states(state, json.loads(state_file.read_text()))
+    manual_aliases = load_manual_aliases(Path.home() / ".ssh" / "config")
+    outputs = {
+        state_file: json.dumps(state, indent=2, sort_keys=True) + "\n",
+        hosts_dir / "ssh_config": render_ssh_config(state["ssh"], manual_aliases),
+        hosts_dir / "databases.md": render_databases(state["databases"]),
+    }
+    changed = False
+    for path, content in outputs.items():
+        if not path.exists() or path.read_text() != content:
+            path.write_text(content)
+            changed = True
+    print(f"history-hosts: {len(state['ssh'])} SSH hosts, {len(state['databases'])} database hosts")
+    return changed
+
+
+def sync(repo: Path, push: bool) -> None:
+    for attempt in range(1, PUSH_ATTEMPTS + 1):
+        if push:
+            run_git(repo, "pull", "--rebase", "--autostash", "-q")
+        if not write_outputs(repo):
+            print("history-hosts: no changes")
+            return
+        run_git(repo, "add", "hosts")
+        if run_git(repo, "diff", "--cached", "--quiet", check=False).returncode == 0:
+            return
+        run_git(repo, "commit", "-q", "-m", COMMIT_SUBJECT, "--", "hosts")
+        if not push:
+            print("history-hosts: committed locally (--no-push)")
+            return
+        push_result = run_git(repo, "push", "-q", check=False)
+        if push_result.returncode == 0:
+            print("history-hosts: pushed")
+            return
+        # Another machine pushed first: drop only our hosts commit and rebuild on top of theirs
+        print(f"history-hosts: push rejected (attempt {attempt}), retrying: {push_result.stderr.strip()}", file=sys.stderr)
+        if run_git(repo, "log", "-1", "--format=%s").stdout.strip() == COMMIT_SUBJECT:
+            run_git(repo, "reset", "-q", "--soft", "HEAD~1")
+            run_git(repo, "restore", "-q", "--staged", "--worktree", "--", "hosts")
+    raise RuntimeError(f"push failed after {PUSH_ATTEMPTS} attempts")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--repo", type=Path, default=Path.home() / "dotfiles" / "history")
+    parser.add_argument("--no-push", action="store_true", help="regenerate and commit locally without pulling or pushing")
+    options = parser.parse_args()
+    started = datetime.datetime.now().isoformat(timespec="seconds")
+    try:
+        sync(options.repo, push=not options.no_push)
+    except Exception as error:  # Fail loud: stderr for the log, marker file for the next shell
+        message = f"{started} history-hosts failed: {error}"
+        print(message, file=sys.stderr)
+        FAILURE_MARKER.parent.mkdir(parents=True, exist_ok=True)
+        FAILURE_MARKER.write_text(message + "\n")
+        return 1
+    if FAILURE_MARKER.exists():
+        FAILURE_MARKER.unlink()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

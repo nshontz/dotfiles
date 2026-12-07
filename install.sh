@@ -158,6 +158,54 @@ install_dotfiles() {
     done
   fi
 
+  # Use the SSH hosts generated from shell history (commands/history-hosts).
+  # Appended last, after "Match all", so hand-written entries above take precedence.
+  hosts_include="Include ~/dotfiles/history/hosts/ssh_config"
+  mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+  if ! grep -qxF "$hosts_include" "$HOME/.ssh/config" 2>/dev/null; then
+    if printf "\n# Hosts extracted from shell history by ~/dotfiles/commands/history-hosts\nMatch all\n%s\n" "$hosts_include" >> "$HOME/.ssh/config"; then
+      chmod 600 "$HOME/.ssh/config"
+      success "added history hosts Include to ~/.ssh/config"
+    else
+      printf "\r\033[2K  [\033[0;31mFAIL\033[0m] could not update ~/.ssh/config\n" >&2
+    fi
+  fi
+
+  # Run history-hosts weekly (Monday 9:17, or at next wake if asleep)
+  hosts_log="$HOME/.cache/history-hosts.log"
+  mkdir -p "$HOME/.cache"
+  if [[ "$OSTYPE" == "darwin"* ]]; then
+    plist="$HOME/Library/LaunchAgents/com.dotfiles.history-hosts.plist"
+    mkdir -p "$HOME/Library/LaunchAgents"
+    cat > "$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.dotfiles.history-hosts</string>
+  <key>ProgramArguments</key><array><string>$DIR/commands/history-hosts</string></array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>17</integer></dict>
+  <key>StandardOutPath</key><string>$hosts_log</string>
+  <key>StandardErrorPath</key><string>$hosts_log</string>
+</dict>
+</plist>
+PLIST
+    launchctl bootout "gui/$(id -u)" "$plist" 2>/dev/null
+    if launchctl bootstrap "gui/$(id -u)" "$plist"; then
+      success "scheduled weekly history-hosts (launchd)"
+    else
+      printf "\r\033[2K  [\033[0;31mFAIL\033[0m] could not load %s\n" "$plist" >&2
+    fi
+  elif command -v crontab &>/dev/null; then
+    cron_line="17 9 * * 1 $DIR/commands/history-hosts >> $hosts_log 2>&1"
+    if ( crontab -l 2>/dev/null | grep -vF "commands/history-hosts"; echo "$cron_line" ) | crontab -; then
+      success "scheduled weekly history-hosts (cron)"
+    else
+      printf "\r\033[2K  [\033[0;31mFAIL\033[0m] could not install history-hosts crontab entry\n" >&2
+    fi
+  fi
+
   # Install Homebrew packages from Brewfile on macOS — runs last so symlinks
   # are in place first, and a brew failure doesn't abort the whole install.
   if [[ "$OSTYPE" == "darwin"* ]] && command -v brew &>/dev/null; then

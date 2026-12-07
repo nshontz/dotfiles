@@ -101,12 +101,15 @@ function _sync_history() {
         git add "$(hostname)_history"
         git diff --cached --quiet && return
         git commit -m "regular histfile update for $(hostname)" &> /dev/null
-        git pull --rebase &> /dev/null
+        git pull --rebase --autostash &> /dev/null
         git push &> /dev/null
     ) &
 }
 
 add-zsh-hook zshexit _sync_history
+
+# Surface a failed weekly history-hosts run (log: ~/.cache/history-hosts.log)
+[ -f ~/.cache/history-hosts.failed ] && print -P "%F{yellow}$(cat ~/.cache/history-hosts.failed)%f"
 
 export VOLTA_HOME="$HOME/.volta"
 export PATH="$VOLTA_HOME/bin:$PATH"

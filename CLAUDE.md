@@ -23,6 +23,7 @@ The install script:
 - Configures global gitignore
 - Symlinks files from `claude/` into `~/.claude/`
 - Links each skill in `agents.symlink/skills/` into `~/.claude/skills/`
+- Adds an `Include` for the generated history hosts to `~/.ssh/config` and schedules `history-hosts` weekly
 - Runs `brew bundle install` from the Brewfile (macOS only, runs last so a failure doesn't abort the install)
 
 ### After Making Changes
@@ -125,6 +126,14 @@ dotfiles-check
 ```
 Checks: broken symlinks, presence of `~/.zshrc.local` / `~/.gitconfig.local` / `~/.ssh/config`, Brewfile drift (installed but untracked packages), and repo sync status with origin.
 
+**`history-hosts`**
+Extracts SSH and database hosts from every machine's synced history into the private history repo:
+```bash
+history-hosts            # pull, regenerate hosts/, commit and push
+history-hosts --no-push  # regenerate and commit locally only
+```
+Writes `history/hosts/ssh_config` (Host blocks with the most recent User/Port/IdentityFile, included at the end of `~/.ssh/config` after `Match all`, so hand-written entries win), `history/hosts/databases.md`, and `history/hosts/hosts.json` (merged state; hosts are never removed). Passwords are stripped from example commands. `install.sh` schedules it weekly (launchd on macOS, cron on Linux); output goes to `~/.cache/history-hosts.log`, and a failed run leaves `~/.cache/history-hosts.failed`, which new shells print.
+
 ### Shell History Syncing
 
 The zshrc automatically syncs shell history to the private `history` submodule:
@@ -133,6 +142,7 @@ The zshrc automatically syncs shell history to the private `history` submodule:
 - Skips the commit if nothing changed (no empty commits)
 - Enables history sharing across multiple machines
 - History capped at 100,000 lines; duplicates suppressed (`HIST_IGNORE_ALL_DUPS`)
+- Commits before 2026-12-07 are in the private `nshontz/dotfiles-history-archive` repo
 
 ## Important Git Configuration
 
