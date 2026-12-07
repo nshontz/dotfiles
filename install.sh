@@ -37,7 +37,9 @@ install_dotfiles() {
   done
   DIR="$( cd -P "$( dirname "$SOURCE" )" && pwd )"
 
-  git config --global core.excludesfile '~/.gitignore_global'
+  # core.excludesfile is set in git/gitconfig.symlink. Don't run `git config --global`
+  # here: before linking, ~/.gitconfig can be a dangling link from an old layout, and
+  # git writes through it, creating a stray gitconfig.symlink in the repo root.
 
   cd "$DIR"
   # Initialize public submodules first, then the private history submodule separately
