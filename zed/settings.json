@@ -1,0 +1,65 @@
+// Zed settings
+//
+// For information on how to configure Zed, see the Zed
+// documentation: https://zed.dev/docs/configuring-zed
+//
+// To see all of Zed's default settings without changing your
+// custom settings, run `zed: open default settings` from the
+// command palette (cmd-shift-p / ctrl-shift-p)
+{
+  // PhpStorm keyboard shortcuts
+  "base_keymap": "JetBrains",
+  "autosave": "on_focus_change",
+  "default_open_behavior": "new_window",
+  "ui_font_size": 16,
+  "buffer_font_size": 15,
+  // PhpStorm's default editor font. Installed by the Brewfile (font-jetbrains-mono).
+  "buffer_font_family": "JetBrains Mono",
+  // Matches PhpStorm's "Islands" theme, following the system light/dark setting
+  "theme": {
+    "mode": "system",
+    "light": "JetBrains Islands Light",
+    "dark": "JetBrains Islands Dark"
+  },
+  "project_panel": {
+    "dock": "left",
+    "starts_open": true
+  },
+  // PhpStorm has TypeScript/JavaScript type and chain hints on
+  "inlay_hints": {
+    "enabled": true
+  },
+  // Inline completions from GitHub Copilot, as in PhpStorm
+  "features": {
+    "edit_prediction_provider": "copilot"
+  },
+  "terminal": {
+    "option_as_meta": true
+  },
+  // PhpStorm code style: TypeScript uses 2-space indents
+  "languages": {
+    "TypeScript": {
+      "tab_size": 2
+    },
+    "TSX": {
+      "tab_size": 2
+    }
+  },
+  // Extensions here are installed automatically on any machine using this file.
+  // Zed does not add to this list when you install from its UI; add new ones here.
+  "auto_install_extensions": {
+    "biome": true,
+    "blade": true,
+    "csharp": true,
+    "emmet": true,
+    "graphql": true,
+    "html": true,
+    "jetbrains-themes": true,
+    "laravel": true,
+    "mustache": true,
+    "nginx": true,
+    "php": true,
+    "sql": true,
+    "xml": true
+  }
+}

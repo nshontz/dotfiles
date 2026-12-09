@@ -182,6 +182,22 @@ install_dotfiles() {
     fi
   fi
 
+  # Zed: link each tracked config file to where Zed reads it. Only the files are
+  # linked, not the directory, so Zed's local state (prompts db, etc.) stays out of the repo.
+  for zed_source in "$DIR"/zed/*.json; do
+    [ -e "$zed_source" ] || continue
+    zed_dest="$("$DIR/commands/zed-config-path" "$(basename "$zed_source")")"
+    mkdir -p "$(dirname "$zed_dest")"
+    if [ -h "$zed_dest" ] && [ "$(readlink "$zed_dest")" == "$zed_source" ]; then
+      success "already linked $zed_dest"
+    elif [ -e "$zed_dest" ] || [ -h "$zed_dest" ]; then
+      mv "$zed_dest" "$zed_dest.backup" && success "moved $zed_dest to $zed_dest.backup"
+      link_files "$zed_source" "$zed_dest"
+    else
+      link_files "$zed_source" "$zed_dest"
+    fi
+  done
+
   # Use the SSH hosts generated from shell history (commands/history-hosts).
   # Appended last, after "Match all", so hand-written entries above take precedence.
   hosts_include="Include ~/dotfiles/history/hosts/ssh_config"

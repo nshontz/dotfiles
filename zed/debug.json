@@ -1,0 +1,14 @@
+// Global Zed debug configurations, merged into every project.
+// Linked to ~/Library/Application Support/Zed/debug.json on macOS by install.sh.
+[
+  {
+    // Attach to a .NET process, e.g. the Azure Functions worker started by `ychapi debug`.
+    // Pick the "YchApiFunctions.dll" process. The Functions host replaces a paused
+    // worker after about 60 seconds, so attach soon after it starts.
+    "label": ".NET: attach to process",
+    "adapter": "netcoredbg",
+    "request": "attach",
+    "processId": "$ZED_PICK_PID",
+    "justMyCode": true
+  }
+]

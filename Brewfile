@@ -73,7 +73,9 @@ brew "shivammathur/extensions/pcov@8.3"
 brew "hudochenkov/sshpass/sshpass"
 
 # Casks
+cask "font-jetbrains-mono"
 cask "ghostty"
+cask "zed"
 cask "zulu@17"
 
 # npm globals

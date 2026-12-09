@@ -25,6 +25,17 @@ for link in $(find "$HOME" -maxdepth 1 -name ".*" -type l 2>/dev/null); do
 done
 [ $broken -eq 0 ] && ok "No broken symlinks in \$HOME"
 
+# Apps that rewrite their own config can replace a symlink with a plain file
+for zed_source in "$DOTFILES"/zed/*.json; do
+    [ -e "$zed_source" ] || continue
+    zed_dest="$("$DOTFILES/commands/zed-config-path" "$(basename "$zed_source")")"
+    if [ -h "$zed_dest" ] && [ "$(readlink "$zed_dest")" == "$zed_source" ]; then
+        ok "$zed_dest linked to repo"
+    else
+        warn "$zed_dest is not linked to $zed_source — merge any changes into the repo, then re-run install.sh"
+    fi
+done
+
 # --- Local config files ---
 echo ""
 info "Machine-local config"

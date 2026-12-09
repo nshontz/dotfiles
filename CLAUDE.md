@@ -24,6 +24,7 @@ The install script:
 - Symlinks files from `claude/` into `~/.claude/`
 - Links each skill in `agents.symlink/skills/` into `~/.claude/skills/`
 - Links `terminal/ghostty/config` to `~/.config/ghostty/config` and moves the unused macOS Ghostty template aside
+- Links each `zed/*.json` file to where Zed reads it (see `commands/zed-config-path`); existing files are moved to `*.backup`
 - Adds an `Include` for the generated history hosts to `~/.ssh/config` and schedules `history-hosts` weekly
 - Runs `brew bundle install` from the Brewfile (macOS only, runs last so a failure doesn't abort the install)
 
@@ -70,6 +71,7 @@ dotfiles/
 ├── git/                    # gitconfig, gitignore_global, git-score.php, gitconfig.local.example
 ├── ssh/                    # config.example (SSH config template)
 ├── terminal/               # tmux.conf, Xresources, xsession, ghostty/config
+├── zed/                    # Zed settings, tasks, debug configs (linked by install.sh)
 ├── jetbrains/              # XML settings exports, codestyles, _mac laf
 ├── claude/                 # Files symlinked into ~/.claude/
 ├── agents.symlink/         # Shared agent skills (~/.agents)
@@ -81,6 +83,12 @@ dotfiles/
 ```
 
 ### Key Configuration Files
+
+**Zed (`zed/`):**
+- `settings.json` - Editor settings, aligned with PhpStorm (JetBrains keymap, Islands theme, JetBrains Mono, Copilot). `auto_install_extensions` lists the extensions every machine installs; Zed does not add to it when you install from its UI.
+- `tasks.json` - Global tasks (`ychapi: debug`, `start`, `run`, `test`).
+- `debug.json` - Global debug configs. `.NET: attach to process` attaches netcoredbg (from the `csharp` extension) to a picked PID.
+- Only individual files are linked, so Zed's local state (prompts database, etc.) stays out of the repo. `commands/zed-config-path` maps each file to its destination: `~/.config/zed/`, except `debug.json`, which is `~/Library/Application Support/Zed/` on macOS. Add `keymap.json` here and re-run `install.sh` to track keybindings. `dotfiles-check` warns if Zed replaces a link with a plain file.
 
 **Shell (`shell/`):**
 - `zshrc.symlink` - Primary zsh config (uses "gallifrey" theme, vi mode, plugins: git, compleat, laravel)
@@ -122,6 +130,18 @@ Creates rotating animation frames from an image:
 spin_image imageBase extension spinIncrement width
 ```
 Uses macOS `sips` tool to rotate and crop images. The script will error with a helpful message if run on Linux.
+
+**`ychapi`**
+Build, run, debug and test the YCH APIv3 Azure Functions app from any directory:
+```bash
+ychapi debug   # build, start the host with the .NET worker paused until a debugger attaches
+ychapi pid     # PID of the running worker
+ychapi help    # all subcommands
+```
+Uses the git checkout you are in (including worktrees), then `$YCHAPI_ROOT`, then `~/Code/ych-dotnet/APIv3/apiv3`. To debug in Zed, run `ychapi debug`, then the `.NET: attach to process` debug config, and pick `YchApiFunctions.dll` within about 60 seconds.
+
+**`zed-config-path`**
+Prints where Zed reads a given config file; used by `install.sh` and `dotfiles-check`.
 
 **`whatismmyip`**
 Prints all local interface IPs and the public IP:
