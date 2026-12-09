@@ -1,0 +1,125 @@
+#!/bin/bash
+# ychapi: build, run, and debug the YCH APIv3 Azure Functions host from the terminal.
+#
+# Usage:
+#   ychapi build                 Build YchApiFunctions (Debug)
+#   ychapi rebuild               Clean the solution, then build
+#   ychapi start [func args]     Build, then start the Functions host
+#   ychapi run [func args]       Start the host without building
+#   ychapi debug [func args]     Build, then start with the .NET worker paused until a debugger attaches
+#   ychapi test [dotnet args]    Run the solution tests (e.g. ychapi test --filter "FullyQualifiedName~ClassName")
+#   ychapi pid                   Print the PID of the running .NET worker (attach your debugger to this)
+#   ychapi root                  Print the repo root ychapi is using
+#
+# Repo root resolution, first match wins:
+#   1. The git checkout you are in, if it contains YchApiFunctions/ (works in worktrees)
+#   2. $YCHAPI_ROOT
+#   3. ~/Code/ych-dotnet/APIv3/apiv3
+#
+# Extra arguments are passed through to func or dotnet, e.g. `ychapi start --port 7072 --verbose`.
+#
+# Debugging: while paused, the host replaces the worker after about 60 seconds (new PID),
+# so attach soon after `ychapi debug` starts. In Zed use the ".NET: attach to process" debug config.
+
+set -euo pipefail
+
+readonly DEFAULT_ROOT="$HOME/Code/ych-dotnet/APIv3/apiv3"
+readonly PROJECT_RELATIVE_PATH="YchApiFunctions/YchApiFunctions.csproj"
+readonly OUTPUT_RELATIVE_PATH="YchApiFunctions/bin/Debug/net10.0"
+
+fail() {
+    printf "\033[0;31mychapi: %s\033[0m\n" "$1" >&2
+    exit 1
+}
+
+info() {
+    printf "\033[00;34mychapi:\033[0m %s\n" "$1"
+}
+
+resolve_root() {
+    local git_root
+    git_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+    if [[ -n "$git_root" && -f "$git_root/$PROJECT_RELATIVE_PATH" ]]; then
+        echo "$git_root"
+        return 0
+    fi
+    if [[ -n "${YCHAPI_ROOT:-}" ]]; then
+        echo "$YCHAPI_ROOT"
+        return 0
+    fi
+    echo "$DEFAULT_ROOT"
+    return 0
+}
+
+require_tool() {
+    local tool_name="$1"
+    command -v "$tool_name" >/dev/null 2>&1 || fail "'$tool_name' is not on PATH"
+}
+
+REPO_ROOT="$(resolve_root)"
+[[ -f "$REPO_ROOT/$PROJECT_RELATIVE_PATH" ]] || fail "no $PROJECT_RELATIVE_PATH under $REPO_ROOT (set YCHAPI_ROOT)"
+
+build_functions() {
+    require_tool dotnet
+    info "building $REPO_ROOT/$PROJECT_RELATIVE_PATH"
+    dotnet build "$REPO_ROOT/$PROJECT_RELATIVE_PATH" /p:Configuration=Debug /consoleloggerparameters:NoSummary
+}
+
+clean_solution() {
+    require_tool dotnet
+    info "cleaning $REPO_ROOT/YchApi.sln"
+    dotnet clean "$REPO_ROOT/YchApi.sln"
+}
+
+start_host() {
+    require_tool func
+    local output_path="$REPO_ROOT/$OUTPUT_RELATIVE_PATH"
+    [[ -d "$output_path" ]] || fail "$output_path does not exist; run 'ychapi build' first"
+    [[ -f "$output_path/local.settings.json" ]] || fail "local.settings.json missing from $output_path; check YchApiFunctions/local.settings.json"
+    cd "$output_path"
+    info "starting Functions host in $output_path"
+    exec func start --pause-on-error "$@"
+}
+
+command_name="${1:-}"
+[[ $# -gt 0 ]] && shift
+
+case "$command_name" in
+    build)
+        build_functions
+        ;;
+    rebuild)
+        clean_solution
+        build_functions
+        ;;
+    start)
+        build_functions
+        start_host "$@"
+        ;;
+    run)
+        start_host "$@"
+        ;;
+    debug)
+        build_functions
+        info "the .NET worker will pause until a debugger attaches; look for 'Azure Functions .NET Worker (PID: ...)' below"
+        start_host --dotnet-isolated-debug "$@"
+        ;;
+    test)
+        require_tool dotnet
+        dotnet test "$REPO_ROOT/YchApi.sln" "$@"
+        ;;
+    root)
+        echo "$REPO_ROOT"
+        ;;
+    pid)
+        worker_pids="$(pgrep -f "$REPO_ROOT/$OUTPUT_RELATIVE_PATH/YchApiFunctions.dll" || true)"
+        [[ -n "$worker_pids" ]] || fail "no running YchApiFunctions worker for $REPO_ROOT"
+        echo "$worker_pids"
+        ;;
+    ""|-h|--help|help)
+        sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+        ;;
+    *)
+        fail "unknown command '$command_name' (try 'ychapi help')"
+        ;;
+esac
