@@ -98,6 +98,33 @@ else
   echo "ERROR: could not add ${spotlight_excluded_path} to Spotlight exclusions. Check Full Disk Access for this terminal." >&2
 fi
 
+# Hide files and folders from the Spotlight search bar. Finder search reads the
+# index directly, so it still finds them.
+# Same as turning off Files and Folders under System Settings > Spotlight >
+# Results from System. Each enabled category is listed in EnabledPreferenceRules;
+# turning one off removes it from the list.
+spotlight_hidden_rules=("System.files" "System.folders")
+
+if spotlight_rules_json=$(defaults export com.apple.Spotlight - 2>/dev/null \
+  | plutil -extract EnabledPreferenceRules json -o - - 2>/dev/null); then
+  spotlight_kept_rules=()
+  while IFS= read -r spotlight_rule; do
+    [[ -z "${spotlight_rule}" ]] && continue
+    if [[ ! " ${spotlight_hidden_rules[*]} " == *" ${spotlight_rule} "* ]]; then
+      spotlight_kept_rules+=("${spotlight_rule}")
+    fi
+  done < <(osascript -l JavaScript -e "JSON.parse(\`${spotlight_rules_json}\`).join('\n')")
+
+  if defaults write com.apple.Spotlight EnabledPreferenceRules -array "${spotlight_kept_rules[@]}"; then
+    killall Spotlight 2>/dev/null || true
+    echo "Spotlight search bar no longer shows Files or Folders"
+  else
+    echo "ERROR: could not update Spotlight EnabledPreferenceRules" >&2
+  fi
+else
+  echo "ERROR: Spotlight EnabledPreferenceRules not found. Turn off Files and Folders under System Settings > Spotlight instead." >&2
+fi
+
 ###############################################################################
 # Apply changes
 ###############################################################################
