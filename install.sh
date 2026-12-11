@@ -42,6 +42,9 @@ install_dotfiles() {
   # git writes through it, creating a stray gitconfig.symlink in the repo root.
 
   cd "$DIR"
+  # Global pull.ff=no turns every pull into a merge commit, which diverges this
+  # repo from origin on each machine. Here, pull only fast-forwards.
+  git config pull.ff only || printf "  [\033[0;31mFAIL\033[0m] could not set pull.ff=only in %s\n" "$DIR" >&2
   # Initialize public submodules first, then the private history submodule separately
   # so a missing SSH key doesn't abort the rest of the install.
   git submodule update --init oh-my-zsh.symlink 2>/dev/null || true
