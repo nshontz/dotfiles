@@ -15,3 +15,10 @@ gitMirrorBranch() {
     done
 }
 alias ducks='du -cks * | sort -rn | head'
+
+# Laravel (run from the project root)
+alias art='php artisan'
+alias logs='tail -f storage/logs/*.log'
+alias artclear='php artisan cache:clear && php artisan config:clear'
+alias rollback='php artisan migrate:rollback --step=1'
+alias cover='php artisan test --coverage'

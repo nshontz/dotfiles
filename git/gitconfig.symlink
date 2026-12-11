@@ -12,6 +12,9 @@
 	st = status -s
     stauts = status
     cane = commit --amend --no-edit
+    # Switch to the remote's default branch (main or master) and fast-forward it
+    up = "!update_default_branch() { default_branch=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null) || { git remote set-head origin --auto >/dev/null && default_branch=$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD); } || { echo 'git up: could not find the default branch of origin' >&2; return 1; }; git checkout \"${default_branch#origin/}\" && git pull --ff-only; }; update_default_branch"
+    mc = commit -am \"merge conflict\"
     score = "!php ~/dotfiles/git/git-score.php"
     accept-ours = "!f() { files=\"$@\"; [ -z $files ] && files='.'; git checkout --ours -- $files; git add -u $files; }; f"
     accept-theirs = "!f() { files=\"$@\"; [ -z $files ] && files='.'; git checkout --theirs -- $files; git add -u $files; }; f"
